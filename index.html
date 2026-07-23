@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pakistan Fuel Price — Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0F1216;
+    --panel: #1B1F26;
+    --panel-2: #171B21;
+    --panel-edge: #262B34;
+    --petrol: #FFB020;
+    --petrol-dim: #6b5321;
+    --diesel: #5FA8FF;
+    --diesel-dim: #294a6b;
+    --text-hi: #F2F3F5;
+    --text-lo: #7C8390;
+    --text-mid: #A6ACB8;
+    --green: #2FBF71;
+    --red: #E5533D;
+  }
+  *{ box-sizing: border-box; }
+  html,body{
+    margin:0; padding:0; min-height:100%;
+    background:
+      radial-gradient(60% 45% at 15% -10%, rgba(255,176,32,0.07), transparent),
+      radial-gradient(60% 45% at 85% 0%, rgba(95,168,255,0.07), transparent),
+      var(--bg);
+    color: var(--text-hi);
+    font-family: 'Inter', sans-serif;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .wrap{ width: 100%; max-width: 640px; padding: 32px 20px; }
+
+  .brand{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom: 16px;
+    padding: 0 4px;
+  }
+  .brand-left{ display:flex; align-items:center; gap:10px; }
+  .brand-badge{
+    width:30px; height:30px; border-radius:9px;
+    background: linear-gradient(135deg, var(--petrol), var(--diesel));
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Rajdhani', sans-serif; font-weight:700; font-size:14px;
+    color:#0F1216;
+  }
+  .brand-title{
+    font-family:'Rajdhani', sans-serif;
+    font-weight:700; font-size: 16px; letter-spacing: 0.06em;
+    color: var(--text-hi);
+  }
+  .brand-sub{
+    font-family:'Space Mono', monospace;
+    font-size: 10.5px; color: var(--text-lo); letter-spacing:0.04em;
+  }
+  .live-dot{
+    display:flex; align-items:center; gap:7px;
+    font-family:'Space Mono', monospace; font-size: 11px;
+    color: var(--green); letter-spacing: 0.05em;
+    background: rgba(47,191,113,0.08);
+    border: 1px solid rgba(47,191,113,0.25);
+    padding: 5px 10px; border-radius: 20px;
+  }
+  .live-dot .pulse{
+    width:6px; height:6px; border-radius:50%; background: var(--green);
+    box-shadow: 0 0 0 0 rgba(47,191,113,0.6); animation: pulse 2s infinite;
+  }
+  .live-dot.stale{ color: var(--red); background: rgba(229,83,61,0.08); border-color: rgba(229,83,61,0.25); }
+  .live-dot.stale .pulse{ background: var(--red); animation:none; }
+  @keyframes pulse{
+    0%{ box-shadow: 0 0 0 0 rgba(47,191,113,0.55); }
+    70%{ box-shadow: 0 0 0 8px rgba(47,191,113,0); }
+    100%{ box-shadow: 0 0 0 0 rgba(47,191,113,0); }
+  }
+
+  .panel{
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--panel-edge);
+    border-radius: 20px;
+    padding: 26px 24px 20px;
+    box-shadow: 0 24px 60px -24px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.03);
+    position: relative; overflow: hidden;
+  }
+  .panel::before{
+    content:""; position:absolute; left:0; right:0; top:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--petrol), var(--diesel), transparent);
+    opacity:0.8;
+  }
+
+  .effective{
+    font-family:'Space Mono', monospace; font-size: 12px;
+    color: var(--text-lo); text-align:center;
+    margin-bottom: 20px; letter-spacing: 0.03em;
+  }
+  .effective b{ color: var(--text-hi); font-weight:600; }
+
+  .readouts{ display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .readout{
+    background: #0B0D10;
+    border: 1px solid var(--panel-edge);
+    border-radius: 16px;
+    padding: 18px 16px 14px;
+    position: relative;
+  }
+  .readout.petrol{ border-top: 2px solid var(--petrol-dim); }
+  .readout.diesel{ border-top: 2px solid var(--diesel-dim); }
+
+  .r-top{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:10px; }
+  .r-label{
+    font-family:'Rajdhani', sans-serif; font-weight:600; font-size: 12.5px;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-lo);
+  }
+  .r-change{
+    font-family:'Space Mono', monospace; font-size: 11px; font-weight:700;
+    display:flex; align-items:center; gap:3px; padding: 2px 7px; border-radius: 20px;
+  }
+  .r-change.up{ color: var(--red); background: rgba(229,83,61,0.1); }
+  .r-change.down{ color: var(--green); background: rgba(47,191,113,0.1); }
+  .r-change.flat{ color: var(--text-lo); background: rgba(255,255,255,0.04); }
+
+  .r-value{
+    font-family:'Rajdhani', sans-serif; font-weight: 700; font-size: 40px;
+    line-height: 1; text-align:center; margin: 6px 0 4px;
+  }
+  .r-value sup{
+    font-size: 15px; font-weight:600; margin-right: 3px;
+    vertical-align: 7px; color: var(--text-lo);
+  }
+  .readout.petrol .r-value{ color: var(--petrol); text-shadow: 0 0 24px rgba(255,176,32,0.25); }
+  .readout.diesel .r-value{ color: var(--diesel); text-shadow: 0 0 24px rgba(95,168,255,0.25); }
+  .r-unit{
+    text-align:center; font-family:'Space Mono', monospace;
+    font-size: 10.5px; color: var(--text-lo); margin-bottom: 12px;
+  }
+  .r-spark{ display:block; width:100%; height:34px; }
+
+  .footer{
+    margin-top: 20px; display:flex; align-items:center; justify-content:space-between;
+    font-size: 11px; color: var(--text-lo); font-family:'Space Mono', monospace;
+  }
+  .refresh-btn{
+    background: none; border: 1px solid var(--panel-edge);
+    color: var(--text-hi); font-family:'Space Mono', monospace;
+    font-size: 11px; padding: 7px 13px; border-radius: 9px; cursor:pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .refresh-btn:hover{ border-color: var(--petrol); color: var(--petrol); }
+  .refresh-btn:active{ transform: translateY(1px); }
+
+  .config-note{
+    margin-top: 16px; font-size: 12.5px; line-height:1.6; color: var(--text-lo);
+    background: #0B0D10; border: 1px dashed var(--panel-edge);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .config-note code{ color: var(--petrol); background: rgba(255,176,32,0.08); padding: 1px 5px; border-radius: 4px; }
+
+  @media (max-width: 460px){
+    .r-value{ font-size: 32px; }
+    .readouts{ gap: 10px; }
+    .panel{ padding: 20px 16px 16px; }
+    .brand-sub{ display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="brand-left">
+      <div class="brand-badge">Rs</div>
+      <div>
+        <div class="brand-title">Pakistan Fuel Price</div>
+        <div class="brand-sub">PSO Official Rates</div>
+      </div>
+    </div>
+    <div class="live-dot" id="liveDot"><span class="pulse"></span><span id="liveText">LIVE</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="effective" id="effectiveLine">Loading latest rate…</div>
+
+    <div class="readouts">
+      <div class="readout petrol">
+        <div class="r-top">
+          <div class="r-label">Petrol · MS 92</div>
+          <div class="r-change flat" id="petrolChange">—</div>
+        </div>
+        <div class="r-value" id="petrolValue"><sup>Rs</sup>—</div>
+        <div class="r-unit">per litre</div>
+        <svg class="r-spark" id="petrolSpark" viewBox="0 0 200 34" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="readout diesel">
+        <div class="r-top">
+          <div class="r-label">Diesel · HSD</div>
+          <div class="r-change flat" id="dieselChange">—</div>
+        </div>
+        <div class="r-value" id="dieselValue"><sup>Rs</sup>—</div>
+        <div class="r-unit">per litre</div>
+        <svg class="r-spark" id="dieselSpark" viewBox="0 0 200 34" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span id="updatedText">—</span>
+      <button class="refresh-btn" id="refreshBtn">Refresh now</button>
+    </div>
+
+    <div class="config-note" id="configNote" style="display:none;">
+      Set your Apps Script Web App URL in this file — open <code>fuel-price-display.html</code>,
+      find the line <code>const API_URL = "PASTE_YOUR_APPS_SCRIPT_URL_HERE";</code> near the
+      bottom, and paste the deployment URL there.
+    </div>
+  </div>
+</div>
+
+<script>
+  // ---- PASTE YOUR APPS SCRIPT WEB APP URL BELOW ----
+  const API_URL = "https://script.google.com/macros/s/AKfycbzSziR9McgODDqmfSy6-FUIcvBDhhuj03SoiFcF2EEvgqQlcQ04E51ToxsZTWjgGXWnOQ/exec";
+  // ---------------------------------------------------
+
+  const REFRESH_INTERVAL_MS = 15 * 60 * 1000; // auto-refresh every 15 minutes
+
+  const petrolEl = document.getElementById('petrolValue');
+  const dieselEl = document.getElementById('dieselValue');
+  const petrolChangeEl = document.getElementById('petrolChange');
+  const dieselChangeEl = document.getElementById('dieselChange');
+  const effectiveEl = document.getElementById('effectiveLine');
+  const updatedEl = document.getElementById('updatedText');
+  const liveDot = document.getElementById('liveDot');
+  const liveText = document.getElementById('liveText');
+  const configNote = document.getElementById('configNote');
+
+  function setStale(message){
+    liveDot.classList.add('stale');
+    liveText.textContent = 'OFFLINE';
+    effectiveEl.textContent = message;
+  }
+
+  function setLive(){
+    liveDot.classList.remove('stale');
+    liveText.textContent = 'LIVE';
+  }
+
+  function renderChange(el, change){
+    if (change === null || change === undefined || isNaN(change)){
+      el.textContent = '—';
+      el.className = 'r-change flat';
+      return;
+    }
+    const rounded = Number(change).toFixed(2);
+    if (change > 0){
+      el.textContent = '▲ Rs ' + rounded;
+      el.className = 'r-change up';
+    } else if (change < 0){
+      el.textContent = '▼ Rs ' + Math.abs(rounded);
+      el.className = 'r-change down';
+    } else {
+      el.textContent = '● No change';
+      el.className = 'r-change flat';
+    }
+  }
+
+  function renderSparkline(svgEl, values, color){
+    svgEl.innerHTML = '';
+    if (!values || values.length < 2) return;
+
+    const w = 200, h = 34, pad = 3;
+    const min = Math.min.apply(null, values);
+    const max = Math.max.apply(null, values);
+    const range = (max - min) || 1;
+
+    const points = values.map(function(v, i){
+      const x = pad + (i / (values.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((v - min) / range) * (h - pad * 2);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    });
+
+    const ns = 'http://www.w3.org/2000/svg';
+
+    const path = document.createElementNS(ns, 'polyline');
+    path.setAttribute('points', points.join(' '));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', color);
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    path.setAttribute('opacity', '0.85');
+    svgEl.appendChild(path);
+
+    const lastCoords = points[points.length - 1].split(',');
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', lastCoords[0]);
+    dot.setAttribute('cy', lastCoords[1]);
+    dot.setAttribute('r', '2.6');
+    dot.setAttribute('fill', color);
+    svgEl.appendChild(dot);
+  }
+
+  async function loadPrice(){
+    if (!API_URL || API_URL.indexOf('PASTE_YOUR') === 0){
+      configNote.style.display = 'block';
+      setStale('API URL not configured yet');
+      return;
+    }
+
+    try {
+      const res = await fetch(API_URL, { cache: 'no-store' });
+      const data = await res.json();
+
+      if (!data.success){
+        setStale(data.message || 'No data available yet');
+        return;
+      }
+
+      petrolEl.innerHTML = '<sup>Rs</sup>' + Number(data.petrol).toFixed(2);
+      dieselEl.innerHTML = '<sup>Rs</sup>' + Number(data.diesel).toFixed(2);
+      effectiveEl.innerHTML = 'Effective from <b>' + data.effective_date + '</b>';
+
+      renderChange(petrolChangeEl, data.petrol_change);
+      renderChange(dieselChangeEl, data.diesel_change);
+
+      if (data.history && data.history.length){
+        renderSparkline(
+          document.getElementById('petrolSpark'),
+          data.history.map(function(h){ return h.petrol; }),
+          getComputedStyle(document.documentElement).getPropertyValue('--petrol').trim()
+        );
+        renderSparkline(
+          document.getElementById('dieselSpark'),
+          data.history.map(function(h){ return h.diesel; }),
+          getComputedStyle(document.documentElement).getPropertyValue('--diesel').trim()
+        );
+      }
+
+      const fetchedAt = new Date(data.fetched_at);
+      updatedEl.textContent = 'Updated ' + fetchedAt.toLocaleString('en-PK', {
+        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+      });
+
+      setLive();
+    } catch (err) {
+      setStale('Could not reach the price API — check your connection');
+    }
+  }
+
+  document.getElementById('refreshBtn').addEventListener('click', loadPrice);
+  loadPrice();
+  setInterval(loadPrice, REFRESH_INTERVAL_MS);
+</script>
+</body>
+</html>
