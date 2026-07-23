@@ -21,7 +21,40 @@
     --text-mid: #A6ACB8;
     --green: #2FBF71;
     --red: #E5533D;
+    --modal-backdrop: rgba(6,8,10,0.65);
   }
+  html[data-theme="light"]{
+    --bg: #F3F4F7;
+    --panel: #FFFFFF;
+    --panel-2: #FAFBFC;
+    --panel-edge: #E3E5EA;
+    --petrol: #C9780A;
+    --petrol-dim: #F3D9A8;
+    --diesel: #2569C9;
+    --diesel-dim: #C7DBF5;
+    --text-hi: #1A1D21;
+    --text-lo: #6B7280;
+    --text-mid: #444A54;
+    --green: #1F9A57;
+    --red: #C43D2C;
+    --modal-backdrop: rgba(120,124,132,0.35);
+  }
+  html[data-theme="light"] body{
+    background:
+      radial-gradient(60% 45% at 15% -10%, rgba(201,120,10,0.06), transparent),
+      radial-gradient(60% 45% at 85% 0%, rgba(37,105,201,0.06), transparent),
+      var(--bg);
+  }
+  html[data-theme="light"] .r-value,
+  html[data-theme="light"] .readout.petrol .r-value,
+  html[data-theme="light"] .readout.diesel .r-value{ text-shadow:none; }
+  html[data-theme="light"] .panel,
+  html[data-theme="light"] .modal{
+    box-shadow: 0 10px 40px -16px rgba(20,25,35,0.18), inset 0 1px 0 rgba(255,255,255,0.5);
+  }
+  html[data-theme="light"] .readout{ background:#F7F8FA; }
+  html[data-theme="light"] .avg-card,
+  html[data-theme="light"] .history-table thead th{ background:#F1F2F5; }
   *{ box-sizing: border-box; }
   html,body{
     margin:0; padding:0; min-height:100%;
@@ -164,6 +197,65 @@
     .panel{ padding: 20px 16px 16px; }
     .brand-sub{ display:none; }
   }
+
+  /* ---- Past Prices modal ---- */
+  .modal-backdrop{
+    display:none; position: fixed; inset: 0; z-index: 50;
+    background: var(--modal-backdrop); backdrop-filter: blur(3px);
+    align-items:center; justify-content:center; padding: 20px;
+  }
+  .modal-backdrop.open{ display:flex; }
+  .modal{
+    width: 100%; max-width: 480px; max-height: 82vh; overflow-y: auto;
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--panel-edge);
+    border-radius: 18px;
+    padding: 20px 20px 16px;
+    box-shadow: 0 30px 70px -20px rgba(0,0,0,0.7);
+  }
+  .modal-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  .modal-title{ font-family:'Rajdhani', sans-serif; font-weight:700; font-size:18px; letter-spacing:0.03em; }
+  .modal-close{
+    background:none; border:1px solid var(--panel-edge); color:var(--text-lo);
+    width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:12px;
+  }
+  .modal-close:hover{ color: var(--text-hi); border-color: var(--text-lo); }
+
+  .avg-grid{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:18px; }
+  .avg-card{
+    background:#0B0D10; border:1px solid var(--panel-edge); border-radius:12px;
+    padding:12px 10px; text-align:center;
+  }
+  .avg-label{
+    font-family:'Space Mono', monospace; font-size:9.5px; color:var(--text-lo);
+    text-transform:uppercase; letter-spacing:0.06em; margin-bottom:6px;
+  }
+  .avg-value{ font-family:'Rajdhani', sans-serif; font-weight:700; font-size:22px; }
+  .avg-value.petrol{ color: var(--petrol); }
+  .avg-value.diesel{ color: var(--diesel); }
+
+  .history-table-wrap{ border:1px solid var(--panel-edge); border-radius:12px; overflow:hidden; }
+  .history-table{ width:100%; border-collapse:collapse; font-family:'Space Mono', monospace; font-size:12px; }
+  .history-table thead th{
+    text-align:left; padding:9px 12px; background:#0B0D10; color:var(--text-lo);
+    font-size:10px; text-transform:uppercase; letter-spacing:0.06em; font-weight:700;
+  }
+  .history-table thead th:not(:first-child){ text-align:right; }
+  .history-table tbody td{ padding:8px 12px; border-top:1px solid var(--panel-edge); color: var(--text-mid); }
+  .history-table tbody td:not(:first-child){ text-align:right; }
+  .history-table tbody tr:last-child td{ color: var(--text-hi); font-weight:600; }
+  html, body{ transition: background 0.25s ease; }
+  .panel, .readout, .modal, .avg-card, .history-table-wrap{ transition: background 0.25s ease, border-color 0.25s ease; }
+
+  .theme-toggle{
+    width:34px; height:34px; border-radius:10px;
+    background: none; border:1px solid var(--panel-edge);
+    color: var(--text-mid); cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:15px; flex-shrink:0;
+  }
+  .theme-toggle:hover{ border-color: var(--petrol); color: var(--petrol); }
+  .header-right{ display:flex; align-items:center; gap:10px; }
 </style>
 </head>
 <body>
@@ -176,7 +268,10 @@
         <div class="brand-sub">PSO Official Rates</div>
       </div>
     </div>
-    <div class="live-dot" id="liveDot"><span class="pulse"></span><span id="liveText">LIVE</span></div>
+    <div class="header-right">
+      <button class="theme-toggle" id="themeToggle" title="Toggle light/dark mode">🌙</button>
+      <div class="live-dot" id="liveDot"><span class="pulse"></span><span id="liveText">LIVE</span></div>
+    </div>
   </div>
 
   <div class="panel">
@@ -205,13 +300,55 @@
 
     <div class="footer">
       <span id="updatedText">—</span>
-      <button class="refresh-btn" id="refreshBtn">Refresh now</button>
+      <div style="display:flex; gap:8px;">
+        <button class="refresh-btn" id="pastBtn">Past prices</button>
+        <button class="refresh-btn" id="refreshBtn">Refresh now</button>
+      </div>
     </div>
 
     <div class="config-note" id="configNote" style="display:none;">
       Set your Apps Script Web App URL in this file — open <code>fuel-price-display.html</code>,
       find the line <code>const API_URL = "PASTE_YOUR_APPS_SCRIPT_URL_HERE";</code> near the
       bottom, and paste the deployment URL there.
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">Past Prices</div>
+      <button class="modal-close" id="modalClose">✕</button>
+    </div>
+
+    <div class="avg-grid">
+      <div class="avg-card">
+        <div class="avg-label">7-Day Avg · Petrol</div>
+        <div class="avg-value petrol" id="weekAvgPetrol">—</div>
+      </div>
+      <div class="avg-card">
+        <div class="avg-label">7-Day Avg · Diesel</div>
+        <div class="avg-value diesel" id="weekAvgDiesel">—</div>
+      </div>
+      <div class="avg-card">
+        <div class="avg-label">30-Day Avg · Petrol</div>
+        <div class="avg-value petrol" id="monthAvgPetrol">—</div>
+      </div>
+      <div class="avg-card">
+        <div class="avg-label">30-Day Avg · Diesel</div>
+        <div class="avg-value diesel" id="monthAvgDiesel">—</div>
+      </div>
+    </div>
+
+    <div class="history-table-wrap">
+      <table class="history-table">
+        <thead>
+          <tr><th>Date</th><th>Petrol</th><th>Diesel</th></tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="3" style="text-align:center; color:var(--text-lo);">Loading…</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
@@ -232,6 +369,23 @@
   const liveDot = document.getElementById('liveDot');
   const liveText = document.getElementById('liveText');
   const configNote = document.getElementById('configNote');
+  const modalBackdrop = document.getElementById('modalBackdrop');
+
+  let lastData = null;
+
+  // ---- Theme toggle (defaults to system preference; in-memory only,
+  // no localStorage — this resets to system preference on reload) ----
+  const themeToggleBtn = document.getElementById('themeToggle');
+  function applyTheme(theme){
+    document.documentElement.setAttribute('data-theme', theme);
+    themeToggleBtn.textContent = theme === 'light' ? '☀️' : '🌙';
+  }
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  applyTheme(prefersLight ? 'light' : 'dark');
+  themeToggleBtn.addEventListener('click', function(){
+    const current = document.documentElement.getAttribute('data-theme');
+    applyTheme(current === 'light' ? 'dark' : 'light');
+  });
 
   function setStale(message){
     liveDot.classList.add('stale');
@@ -340,11 +494,53 @@
         day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
       });
 
+      lastData = data;
       setLive();
     } catch (err) {
       setStale('Could not reach the price API — check your connection');
     }
   }
+
+  function openPastPrices(){
+    if (!lastData){
+      return;
+    }
+    document.getElementById('weekAvgPetrol').textContent = lastData.weekly_avg_petrol != null
+      ? 'Rs ' + Number(lastData.weekly_avg_petrol).toFixed(2) : '—';
+    document.getElementById('weekAvgDiesel').textContent = lastData.weekly_avg_diesel != null
+      ? 'Rs ' + Number(lastData.weekly_avg_diesel).toFixed(2) : '—';
+    document.getElementById('monthAvgPetrol').textContent = lastData.monthly_avg_petrol != null
+      ? 'Rs ' + Number(lastData.monthly_avg_petrol).toFixed(2) : '—';
+    document.getElementById('monthAvgDiesel').textContent = lastData.monthly_avg_diesel != null
+      ? 'Rs ' + Number(lastData.monthly_avg_diesel).toFixed(2) : '—';
+
+    const body = document.getElementById('historyBody');
+    body.innerHTML = '';
+    const rows = (lastData.full_history || []).slice().reverse(); // newest first
+    if (!rows.length){
+      body.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--text-lo);">No history yet</td></tr>';
+    } else {
+      rows.forEach(function(row){
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + row.date + '</td>' +
+          '<td>Rs ' + Number(row.petrol).toFixed(2) + '</td>' +
+          '<td>Rs ' + Number(row.diesel).toFixed(2) + '</td>';
+        body.appendChild(tr);
+      });
+    }
+
+    modalBackdrop.classList.add('open');
+  }
+
+  document.getElementById('pastBtn').addEventListener('click', openPastPrices);
+  document.getElementById('modalClose').addEventListener('click', function(){
+    modalBackdrop.classList.remove('open');
+  });
+  modalBackdrop.addEventListener('click', function(e){
+    if (e.target === modalBackdrop){
+      modalBackdrop.classList.remove('open');
+    }
+  });
 
   document.getElementById('refreshBtn').addEventListener('click', loadPrice);
   loadPrice();
