@@ -244,6 +244,13 @@
   .history-table tbody td{ padding:8px 12px; border-top:1px solid var(--panel-edge); color: var(--text-mid); }
   .history-table tbody td:not(:first-child){ text-align:right; }
   .history-table tbody tr:first-child td{ color: var(--text-hi); font-weight:600; }
+  .row-delta{
+    font-size: 10px; font-weight:600; margin-left:6px;
+    padding: 1px 5px; border-radius: 10px; white-space:nowrap;
+  }
+  .row-delta.up{ color: var(--red); background: rgba(229,83,61,0.12); }
+  .row-delta.down{ color: var(--green); background: rgba(47,191,113,0.12); }
+  .row-delta.flat{ color: var(--text-lo); background: rgba(120,124,132,0.1); }
   html, body{ transition: background 0.25s ease; }
   .panel, .readout, .modal, .avg-card, .history-table-wrap{ transition: background 0.25s ease, border-color 0.25s ease; }
 
@@ -516,15 +523,43 @@
 
     const body = document.getElementById('historyBody');
     body.innerHTML = '';
-    const rows = (lastData.full_history || []).slice().reverse(); // newest first
-    if (!rows.length){
+    const raw = lastData.full_history || []; // oldest → newest
+
+    function deltaBadge(diff){
+      if (diff === null || diff === undefined || isNaN(diff)){
+        return '';
+      }
+      const rounded = Number(diff).toFixed(2);
+      if (diff > 0){
+        return '<span class="row-delta up">▲' + rounded + '</span>';
+      } else if (diff < 0){
+        return '<span class="row-delta down">▼' + Math.abs(rounded) + '</span>';
+      }
+      return '<span class="row-delta flat">●0.00</span>';
+    }
+
+    const withDeltas = raw.map(function(row, idx){
+      if (idx === 0){
+        return { date: row.date, petrol: row.petrol, diesel: row.diesel, petrolDiff: null, dieselDiff: null };
+      }
+      const prev = raw[idx - 1];
+      return {
+        date: row.date,
+        petrol: row.petrol,
+        diesel: row.diesel,
+        petrolDiff: Number((row.petrol - prev.petrol).toFixed(2)),
+        dieselDiff: Number((row.diesel - prev.diesel).toFixed(2))
+      };
+    }).reverse(); // newest first for display
+
+    if (!withDeltas.length){
       body.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--text-lo);">No history yet</td></tr>';
     } else {
-      rows.forEach(function(row){
+      withDeltas.forEach(function(row){
         const tr = document.createElement('tr');
         tr.innerHTML = '<td>' + row.date + '</td>' +
-          '<td>Rs ' + Number(row.petrol).toFixed(2) + '</td>' +
-          '<td>Rs ' + Number(row.diesel).toFixed(2) + '</td>';
+          '<td>Rs ' + Number(row.petrol).toFixed(2) + deltaBadge(row.petrolDiff) + '</td>' +
+          '<td>Rs ' + Number(row.diesel).toFixed(2) + deltaBadge(row.dieselDiff) + '</td>';
         body.appendChild(tr);
       });
     }
