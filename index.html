@@ -1,649 +1,552 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pakistan Fuel Price — Live</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --bg: #0F1216;
-    --panel: #1C2028;
-    --panel-2: #171B21;
-    --panel-edge: #272C36;
-    --petrol: #FFB020;
-    --petrol-dim: #6b5321;
-    --diesel: #5FA8FF;
-    --diesel-dim: #294a6b;
-    --crude: #C084FC;
-    --crude-dim: #4a3166;
-    --text-hi: #F5F6F8;
-    --text-lo: #7C8390;
-    --text-mid: #A6ACB8;
-    --green: #2FBF71;
-    --red: #E5533D;
-    --modal-backdrop: rgba(6,8,10,0.65);
-    --radius-lg: 26px;
-    --radius-md: 20px;
-    --radius-sm: 14px;
-  }
-  html[data-theme="light"]{
-    --bg: #F2F3F7;
-    --panel: #FFFFFF;
-    --panel-2: #FCFCFD;
-    --panel-edge: #E3E5EA;
-    --petrol: #C9780A;
-    --petrol-dim: #F3D9A8;
-    --diesel: #2569C9;
-    --diesel-dim: #C7DBF5;
-    --crude: #8B3FE0;
-    --crude-dim: #E5D2FA;
-    --text-hi: #191C21;
-    --text-lo: #6B7280;
-    --text-mid: #444A54;
-    --green: #1F9A57;
-    --red: #C43D2C;
-    --modal-backdrop: rgba(120,124,132,0.35);
-  }
-  html[data-theme="light"] body{
-    background:
-      radial-gradient(60% 45% at 15% -10%, rgba(201,120,10,0.07), transparent),
-      radial-gradient(60% 45% at 85% 0%, rgba(37,105,201,0.07), transparent),
-      var(--bg);
-  }
-  html[data-theme="light"] .r-value{ text-shadow:none; }
-  html[data-theme="light"] .panel,
-  html[data-theme="light"] .modal{
-    box-shadow: 0 14px 44px -18px rgba(20,25,35,0.16), inset 0 1px 0 rgba(255,255,255,0.6);
-  }
-  html[data-theme="light"] .readout,
-  html[data-theme="light"] .crude-card{ background:#F7F8FA; }
-  html[data-theme="light"] .avg-card,
-  html[data-theme="light"] .history-table thead th{ background:#F1F2F5; }
+/**
+ * PAKISTAN FUEL PRICE TRACKER — Apps Script Backend
+ * ---------------------------------------------------
+ * What this does:
+ *  1. Once a day (via time trigger), fetches the current petrol & diesel
+ *     price for Pakistan from a public fuel-price site.
+ *  2. Saves it into a Google Sheet (with date + timestamp), so you get a
+ *     free history log too.
+ *  3. Exposes a doGet() JSON endpoint — this IS your API. Any tool
+ *     (your business software, this project's HTML page, anything that
+ *     can call a URL) can hit this endpoint and get the latest price.
+ *
+ * SETUP (one-time):
+ *  1. Go to https://sheets.google.com and create a NEW blank Google Sheet.
+ *     Name it something like "Fuel Price Tracker".
+ *  2. In that Sheet: Extensions > Apps Script.
+ *  3. Delete any starter code, paste this whole file in, save.
+ *  4. Run the function `setupDailyTrigger` once (top dropdown > select it >
+ *     Run button). It will ask for permissions — allow them.
+ *  5. Deploy > New deployment > type: Web app.
+ *       Execute as: Me
+ *       Who has access: Anyone
+ *     Click Deploy, copy the Web app URL — that's your API URL.
+ *  6. (Optional but recommended) Run `fetchAndStorePrice` once manually
+ *     right now, so you have today's price saved immediately instead of
+ *     waiting for the next trigger run.
+ *
+ * NOTE ON TIMING: Govt now revises fuel prices daily, effective from
+ * midnight. The trigger below runs at ~12:30 AM to give the source site
+ * time to publish the new rate. If you ever see yesterday's price, just
+ * re-run fetchAndStorePrice() manually after checking the source site
+ * has updated.
+ */
 
-  *{ box-sizing: border-box; }
-  html, body{ transition: background 0.25s ease; }
-  html,body{
-    margin:0; padding:0; min-height:100%;
-    background:
-      radial-gradient(60% 45% at 15% -10%, rgba(255,176,32,0.06), transparent),
-      radial-gradient(55% 40% at 85% 0%, rgba(95,168,255,0.06), transparent),
-      radial-gradient(50% 35% at 50% 100%, rgba(192,132,252,0.05), transparent),
-      var(--bg);
-    color: var(--text-hi);
-    font-family: 'Inter', sans-serif;
-    display:flex; align-items:center; justify-content:center;
-  }
-  .wrap{ width: 100%; max-width: 640px; padding: 32px 20px; }
+// ---------------- CONFIG ----------------
+const SHEET_NAME = 'FuelPrices';
+const PRIMARY_SOURCE_URL = 'https://psopk.com/en/fuels/fuel-prices'; // PSO official — Premier Euro 5 / Hi-Cetane Diesel Euro 5
+const FALLBACK_SOURCE_URL = 'https://pakistanpetrolprices.com/'; // second source — both are checked every run; whichever shows the newer date wins
 
-  .brand{
-    display:flex; align-items:center; justify-content:space-between;
-    margin-bottom: 18px; padding: 0 4px;
-  }
-  .brand-left{ display:flex; align-items:center; gap:11px; }
-  .brand-badge{
-    width:34px; height:34px; border-radius:12px;
-    background: linear-gradient(135deg, var(--petrol), var(--diesel));
-    display:flex; align-items:center; justify-content:center;
-    font-family:'Rajdhani', sans-serif; font-weight:700; font-size:15px;
-    color:#0F1216; box-shadow: 0 4px 14px -4px rgba(255,176,32,0.4);
-  }
-  .brand-title{
-    font-family:'Rajdhani', sans-serif; font-weight:700; font-size: 17px;
-    letter-spacing: 0.04em; color: var(--text-hi);
-  }
-  .brand-sub{
-    font-family:'Space Mono', monospace; font-size: 10.5px;
-    color: var(--text-lo); letter-spacing:0.04em;
-  }
-  .header-right{ display:flex; align-items:center; gap:10px; }
-  .live-dot{
-    display:flex; align-items:center; gap:7px;
-    font-family:'Space Mono', monospace; font-size: 11px;
-    color: var(--green); letter-spacing: 0.05em;
-    background: rgba(47,191,113,0.08);
-    border: 1px solid rgba(47,191,113,0.25);
-    padding: 6px 12px; border-radius: 30px;
-  }
-  .live-dot .pulse{
-    width:6px; height:6px; border-radius:50%; background: var(--green);
-    box-shadow: 0 0 0 0 rgba(47,191,113,0.6); animation: pulse 2s infinite;
-  }
-  .live-dot.stale{ color: var(--red); background: rgba(229,83,61,0.08); border-color: rgba(229,83,61,0.25); }
-  .live-dot.stale .pulse{ background: var(--red); animation:none; }
-  @keyframes pulse{
-    0%{ box-shadow: 0 0 0 0 rgba(47,191,113,0.55); }
-    70%{ box-shadow: 0 0 0 8px rgba(47,191,113,0); }
-    100%{ box-shadow: 0 0 0 0 rgba(47,191,113,0); }
-  }
-  .theme-toggle{
-    width:36px; height:36px; border-radius:12px;
-    background: none; border:1px solid var(--panel-edge);
-    color: var(--text-mid); cursor:pointer;
-    display:flex; align-items:center; justify-content:center;
-    font-size:15px; flex-shrink:0; transition: border-color 0.15s, color 0.15s, transform 0.15s;
-  }
-  .theme-toggle:hover{ border-color: var(--petrol); color: var(--petrol); }
-  .theme-toggle:active{ transform: scale(0.92); }
+// PSO's own selling price is treated as the base price. A small fixed
+// margin is added on top per the user's own observation of pump prices.
+const PUMP_MARGIN_PKR = 1;
 
-  .panel{
-    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
-    border: 1px solid var(--panel-edge);
-    border-radius: var(--radius-lg);
-    padding: 28px 26px 22px;
-    box-shadow: 0 30px 70px -28px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.04);
-    position: relative; overflow: hidden;
-    transition: background 0.25s ease, border-color 0.25s ease;
-  }
-  .panel::before{
-    content:""; position:absolute; left:0; right:0; top:0; height:3px;
-    background: linear-gradient(90deg, var(--petrol), var(--diesel), var(--crude), var(--petrol));
-    background-size: 200% 100%;
-    animation: shimmer 6s linear infinite;
-    opacity:0.85;
-  }
-  @keyframes shimmer{
-    0%{ background-position: 0% 0; }
-    100%{ background-position: 200% 0; }
+// ---------------- MAIN FETCH FUNCTION ----------------
+
+function fetchAndStorePrice() {
+  const sheet = getOrCreateSheet_();
+
+  // Try BOTH sources every run (not "primary then fallback only on
+  // error") — whichever one has published the more recent effective
+  // date wins. This way, whichever site updates first for the day gets
+  // used, instead of always waiting on one fixed source.
+  let psoResult = null;
+  let fallbackResult = null;
+
+  try {
+    psoResult = fetchFromPSO_();
+  } catch (err) {
+    psoResult = null;
   }
 
-  .effective{
-    font-family:'Space Mono', monospace; font-size: 12px;
-    color: var(--text-lo); text-align:center;
-    margin-bottom: 22px; letter-spacing: 0.03em;
-  }
-  .effective b{ color: var(--text-hi); font-weight:600; }
-
-  .readouts{ display:grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
-  .readout{
-    background: #0B0D10;
-    border: 1px solid var(--panel-edge);
-    border-radius: var(--radius-md);
-    padding: 19px 17px 15px;
-    position: relative;
-    transition: background 0.25s ease, border-color 0.25s ease, transform 0.15s ease;
-  }
-  .readout.petrol{ border-top: 3px solid var(--petrol-dim); }
-  .readout.diesel{ border-top: 3px solid var(--diesel-dim); }
-
-  .r-top{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:11px; }
-  .r-label{
-    font-family:'Rajdhani', sans-serif; font-weight:600; font-size: 12.5px;
-    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-lo);
-  }
-  .r-change{
-    font-family:'Space Mono', monospace; font-size: 11px; font-weight:700;
-    display:flex; align-items:center; gap:3px; padding: 3px 8px; border-radius: 30px;
-  }
-  .r-change.up{ color: var(--red); background: rgba(229,83,61,0.1); }
-  .r-change.down{ color: var(--green); background: rgba(47,191,113,0.1); }
-  .r-change.flat{ color: var(--text-lo); background: rgba(255,255,255,0.04); }
-
-  .r-value{
-    font-family:'Rajdhani', sans-serif; font-weight: 700; font-size: 40px;
-    line-height: 1; text-align:center; margin: 6px 0 4px;
-  }
-  .r-value sup{
-    font-size: 15px; font-weight:600; margin-right: 3px;
-    vertical-align: 7px; color: var(--text-lo);
-  }
-  .readout.petrol .r-value{ color: var(--petrol); text-shadow: 0 0 24px rgba(255,176,32,0.25); }
-  .readout.diesel .r-value{ color: var(--diesel); text-shadow: 0 0 24px rgba(95,168,255,0.25); }
-  .r-unit{
-    text-align:center; font-family:'Space Mono', monospace;
-    font-size: 10.5px; color: var(--text-lo); margin-bottom: 13px;
-  }
-  .r-spark{ display:block; width:100%; height:34px; }
-
-  /* ---- Crude oil comparison card ---- */
-  .crude-card{
-    background: #0B0D10; border: 1px solid var(--panel-edge);
-    border-radius: var(--radius-md); border-left: 3px solid var(--crude-dim);
-    padding: 15px 18px; margin-bottom: 14px;
-    display:flex; align-items:center; justify-content:space-between; gap:12px;
-    transition: background 0.25s ease, border-color 0.25s ease;
-  }
-  .crude-left{ display:flex; align-items:center; gap:12px; }
-  .crude-icon{
-    width:34px; height:34px; border-radius:10px; flex-shrink:0;
-    background: rgba(192,132,252,0.12); color: var(--crude);
-    display:flex; align-items:center; justify-content:center; font-size:16px;
-  }
-  .crude-label{
-    font-family:'Rajdhani', sans-serif; font-weight:600; font-size:12.5px;
-    letter-spacing:0.08em; text-transform:uppercase; color:var(--text-lo);
-  }
-  .crude-sub{ font-family:'Space Mono', monospace; font-size:10px; color:var(--text-lo); margin-top:1px; }
-  .crude-right{ text-align:right; }
-  .crude-price{
-    font-family:'Rajdhani', sans-serif; font-weight:700; font-size:22px; color: var(--crude);
+  try {
+    fallbackResult = fetchFromFallbackSource_();
+  } catch (err) {
+    fallbackResult = null;
   }
 
-  .footer{
-    margin-top: 6px; display:flex; align-items:center; justify-content:space-between;
-    font-size: 11px; color: var(--text-lo); font-family:'Space Mono', monospace;
+  // Read what we last recorded BEFORE picking a source — used both for
+  // the duplicate-check and now also to break source-selection ties
+  // intelligently (see pickFreshestResult_ below).
+  const props = PropertiesService.getScriptProperties();
+  const lastPetrol = props.getProperty('lastPetrol');
+  const lastDiesel = props.getProperty('lastDiesel');
+
+  const result = pickFreshestResult_(psoResult, fallbackResult, lastPetrol, lastDiesel);
+
+  // ---- DEBUG LOGGING (temporary) ----
+  // Check View > Executions after running to see these lines and find
+  // out exactly what each source returned.
+  Logger.log('PSO result: ' + JSON.stringify(psoResult));
+  Logger.log('Fallback result: ' + JSON.stringify(fallbackResult));
+  Logger.log('Picked result: ' + JSON.stringify(result));
+  // ---- END DEBUG LOGGING ----
+
+  if (!result) {
+    // Log a failure row so you can see in the Sheet that scraping broke,
+    // instead of silently having stale data.
+    sheet.appendRow([
+      new Date(),
+      '', '', '', '', '',
+      'FETCH_FAILED — check source sites manually'
+    ]);
+    return;
   }
-  .refresh-btn{
-    background: none; border: 1px solid var(--panel-edge);
-    color: var(--text-hi); font-family:'Space Mono', monospace;
-    font-size: 11px; padding: 8px 14px; border-radius: 30px; cursor:pointer;
-    transition: border-color 0.15s, color 0.15s, transform 0.1s;
-  }
-  .refresh-btn:hover{ border-color: var(--petrol); color: var(--petrol); }
-  .refresh-btn:active{ transform: scale(0.96); }
 
-  .config-note{
-    margin-top: 16px; font-size: 12.5px; line-height:1.6; color: var(--text-lo);
-    background: #0B0D10; border: 1px dashed var(--panel-edge);
-    border-radius: var(--radius-sm); padding: 12px 14px;
-  }
-  .config-note code{ color: var(--petrol); background: rgba(255,176,32,0.08); padding: 1px 5px; border-radius: 4px; }
+  // ---- Duplicate check, layer 1: Script Properties ----
+  // This is independent of reading the Sheet back, so it's a more robust
+  // safety net than relying solely on getLatestRow_().
+  const normalizedDate = normalizeDateText_(result.effectiveDate);
+  const normalizedPetrol = String(round2_(result.petrol));
+  const normalizedDiesel = String(round2_(result.diesel));
 
-  @media (max-width: 460px){
-    .r-value{ font-size: 32px; }
-    .readouts{ gap: 10px; }
-    .panel{ padding: 22px 17px 17px; }
-    .brand-sub{ display:none; }
-    .crude-card{ padding: 13px 14px; }
+  const lastDate = props.getProperty('lastEffectiveDate');
+
+  Logger.log('Stored properties — date: ' + lastDate + ', petrol: ' + lastPetrol + ', diesel: ' + lastDiesel);
+  Logger.log('New values — date: ' + normalizedDate + ', petrol: ' + normalizedPetrol + ', diesel: ' + normalizedDiesel);
+
+  if (lastDate === normalizedDate && lastPetrol === normalizedPetrol && lastDiesel === normalizedDiesel) {
+    Logger.log('SKIPPED — matched Script Properties (layer 1)');
+    return; // already recorded — Script Properties confirm no change
   }
 
-  /* ---- Past Prices modal ---- */
-  .modal-backdrop{
-    display:none; position: fixed; inset: 0; z-index: 50;
-    background: var(--modal-backdrop); backdrop-filter: blur(4px);
-    align-items:center; justify-content:center; padding: 20px;
+  // ---- Duplicate check, layer 2: re-read the Sheet's last row ----
+  // If we already have today's rate stored (same effective date, same
+  // prices), skip adding a duplicate row. This makes it safe to run this
+  // function every hour — it'll only actually write once per day, right
+  // when the source site's price changes.
+  const latest = getLatestRow_();
+  Logger.log('Latest sheet row: ' + JSON.stringify(latest));
+  if (latest &&
+      normalizeDateText_(latest.effectiveDate) === normalizedDate &&
+      round2_(Number(latest.petrolSource)) === round2_(Number(result.petrol)) &&
+      round2_(Number(latest.dieselSource)) === round2_(Number(result.diesel))) {
+    Logger.log('SKIPPED — matched last Sheet row (layer 2)');
+    // Sync properties too, in case they were out of date, then stop.
+    props.setProperty('lastEffectiveDate', normalizedDate);
+    props.setProperty('lastPetrol', normalizedPetrol);
+    props.setProperty('lastDiesel', normalizedDiesel);
+    return;
   }
-  .modal-backdrop.open{ display:flex; }
-  .modal{
-    width: 100%; max-width: 480px; max-height: 82vh; overflow-y: auto;
-    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
-    border: 1px solid var(--panel-edge);
-    border-radius: var(--radius-lg);
-    padding: 22px 22px 18px;
-    box-shadow: 0 34px 80px -22px rgba(0,0,0,0.7);
+
+  Logger.log('WRITING new row now.');
+
+  const petrolPump = round2_(result.petrol + PUMP_MARGIN_PKR);
+  const dieselPump = round2_(result.diesel + PUMP_MARGIN_PKR);
+
+  // Crude oil is enrichment only — a failure here should never block
+  // the fuel price row from being written.
+  const crude = fetchCrudeOil_();
+
+  sheet.appendRow([
+    new Date(),          // when this script ran
+    result.effectiveDate, // date the price applies from (as text found on source)
+    result.petrol,        // source rate
+    result.diesel,
+    petrolPump,            // final pump price = source rate + margin
+    dieselPump,
+    'OK — source: ' + result.sourceUrl,
+    crude ? crude.price : '',
+    crude ? crude.change : ''
+  ]);
+
+  // Remember what we just wrote, so the next hourly run's duplicate
+  // check (layer 1 above) doesn't even need to touch the Sheet.
+  props.setProperty('lastEffectiveDate', normalizedDate);
+  props.setProperty('lastPetrol', normalizedPetrol);
+  props.setProperty('lastDiesel', normalizedDiesel);
+}
+
+function round2_(n) {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Fetches the current WTI Crude oil price (West Texas Intermediate —
+ * matches TradingView's "USOIL" symbol, USD per barrel) plus its change
+ * from the previous close. This is an enrichment field — if it fails
+ * for any reason, we just leave it out of the row rather than failing
+ * the whole fetch (fuel price tracking is the priority; crude oil
+ * context is a nice-to-have).
+ */
+function fetchCrudeOil_() {
+  try {
+    const response = UrlFetchApp.fetch(
+      'https://query1.finance.yahoo.com/v8/finance/chart/CL=F?interval=1d&range=5d',
+      {
+        muteHttpExceptions: true,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+        }
+      }
+    );
+    if (response.getResponseCode() !== 200) return null;
+
+    const json = JSON.parse(response.getContentText());
+    const result = json.chart && json.chart.result && json.chart.result[0];
+    if (!result || !result.meta) return null;
+
+    const meta = result.meta;
+    const currentPrice = meta.regularMarketPrice;
+    const previousClose = meta.chartPreviousClose || meta.previousClose;
+    if (typeof currentPrice !== 'number') return null;
+
+    let change = null;
+    let changePercent = null;
+    if (typeof previousClose === 'number' && previousClose !== 0) {
+      change = round2_(currentPrice - previousClose);
+      changePercent = round2_((change / previousClose) * 100);
+    }
+
+    return {
+      price: round2_(currentPrice),
+      change: change,
+      changePercent: changePercent,
+      currency: meta.currency || 'USD'
+    };
+  } catch (err) {
+    return null;
   }
-  .modal-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
-  .modal-title{ font-family:'Rajdhani', sans-serif; font-weight:700; font-size:19px; letter-spacing:0.03em; }
-  .modal-close{
-    background:none; border:1px solid var(--panel-edge); color:var(--text-lo);
-    width:30px; height:30px; border-radius:10px; cursor:pointer; font-size:12px;
+}
+
+/**
+ * Given results from two sources (either can be null if that source
+ * failed/didn't parse), picks whichever actually reports TODAY's date
+ * (Pakistan time, from the script's own clock) — rather than comparing
+ * the two sources' scraped dates against each other. This is more
+ * reliable because PSO's site has been observed scraping an incorrect
+ * "Effective From" date from elsewhere on the page while the price
+ * table underneath is unrelated/stale — comparing against the actual
+ * calendar date sidesteps that entirely.
+ *
+ * If both (or neither) report today's date, fall back to preferring
+ * whichever source's price differs from what we last recorded (i.e.
+ * actually reflects a change) — the one whose numbers haven't moved is
+ * likely still serving stale data. If that's inconclusive too, PSO wins.
+ */
+function pickFreshestResult_(psoResult, fallbackResult, lastPetrol, lastDiesel) {
+  if (!psoResult && !fallbackResult) return null;
+  if (!psoResult) return fallbackResult;
+  if (!fallbackResult) return psoResult;
+
+  const todayStr = Utilities.formatDate(new Date(), 'GMT+5', 'MMMM d, yyyy');
+  const psoIsToday = normalizeDateText_(psoResult.effectiveDate) === todayStr;
+  const fallbackIsToday = normalizeDateText_(fallbackResult.effectiveDate) === todayStr;
+
+  if (fallbackIsToday && !psoIsToday) {
+    return fallbackResult;
   }
-  .modal-close:hover{ color: var(--text-hi); border-color: var(--text-lo); }
-
-  .avg-grid{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:18px; }
-  .avg-card{
-    background:#0B0D10; border:1px solid var(--panel-edge); border-radius:var(--radius-sm);
-    padding:13px 10px; text-align:center;
+  if (psoIsToday && !fallbackIsToday) {
+    return psoResult;
   }
-  .avg-label{
-    font-family:'Space Mono', monospace; font-size:9.5px; color:var(--text-lo);
-    text-transform:uppercase; letter-spacing:0.06em; margin-bottom:6px;
+
+  // Both match today, or neither does — check which one's price actually
+  // changed from what we last recorded. The unchanged one is likely
+  // still stale.
+  const psoChanged = lastPetrol !== null &&
+    (String(round2_(psoResult.petrol)) !== lastPetrol || String(round2_(psoResult.diesel)) !== lastDiesel);
+  const fallbackChanged = lastPetrol !== null &&
+    (String(round2_(fallbackResult.petrol)) !== lastPetrol || String(round2_(fallbackResult.diesel)) !== lastDiesel);
+
+  if (fallbackChanged && !psoChanged) {
+    return fallbackResult; // fallback shows a real change, PSO looks stale
   }
-  .avg-value{ font-family:'Rajdhani', sans-serif; font-weight:700; font-size:22px; }
-  .avg-value.petrol{ color: var(--petrol); }
-  .avg-value.diesel{ color: var(--diesel); }
-
-  .history-table-wrap{ border:1px solid var(--panel-edge); border-radius:var(--radius-sm); overflow:hidden; }
-  .history-table{ width:100%; border-collapse:collapse; font-family:'Space Mono', monospace; font-size:12px; }
-  .history-table thead th{
-    text-align:left; padding:10px 12px; background:#0B0D10; color:var(--text-lo);
-    font-size:10px; text-transform:uppercase; letter-spacing:0.06em; font-weight:700;
+  if (psoChanged && !fallbackChanged) {
+    return psoResult; // PSO shows a real change, fallback looks stale
   }
-  .history-table thead th:not(:first-child){ text-align:right; }
-  .history-table tbody td{ padding:9px 12px; border-top:1px solid var(--panel-edge); color: var(--text-mid); }
-  .history-table tbody td:not(:first-child){ text-align:right; }
-  .history-table tbody tr:first-child td{ color: var(--text-hi); font-weight:600; }
-  .row-delta{
-    font-size: 10px; font-weight:600; margin-left:6px;
-    padding: 1px 6px; border-radius: 10px; white-space:nowrap;
+
+  return psoResult; // both changed, or neither did, or no prior data — PSO wins ties
+}
+
+function average_(values) {
+  const nums = values.filter(function(v){ return typeof v === 'number' && !isNaN(v); });
+  if (!nums.length) return null;
+  const sum = nums.reduce(function(a, b){ return a + b; }, 0);
+  return round2_(sum / nums.length);
+}
+
+/**
+ * Scraped date text can vary slightly in whitespace/formatting between
+ * fetches even when it's "the same" date (e.g. extra space, different
+ * separator), which broke exact string-equality duplicate checks.
+ * This parses the text into an actual Date and reformats it into one
+ * consistent canonical string, so comparisons are reliable.
+ */
+function normalizeDateText_(input) {
+  if (input instanceof Date) {
+    return Utilities.formatDate(input, 'GMT+5', 'MMMM d, yyyy');
   }
-  .row-delta.up{ color: var(--red); background: rgba(229,83,61,0.12); }
-  .row-delta.down{ color: var(--green); background: rgba(47,191,113,0.12); }
-  .row-delta.flat{ color: var(--text-lo); background: rgba(120,124,132,0.1); }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="brand">
-    <div class="brand-left">
-      <div class="brand-badge">Rs</div>
-      <div>
-        <div class="brand-title">Pakistan Fuel Price</div>
-        <div class="brand-sub">PSO Official Rates</div>
-      </div>
-    </div>
-    <div class="header-right">
-      <button class="theme-toggle" id="themeToggle" title="Toggle light/dark mode">🌙</button>
-      <div class="live-dot" id="liveDot"><span class="pulse"></span><span id="liveText">LIVE</span></div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="effective" id="effectiveLine">Loading latest rate…</div>
-
-    <div class="readouts">
-      <div class="readout petrol">
-        <div class="r-top">
-          <div class="r-label">Petrol · MS 92</div>
-          <div class="r-change flat" id="petrolChange">—</div>
-        </div>
-        <div class="r-value" id="petrolValue"><sup>Rs</sup>—</div>
-        <div class="r-unit">per litre</div>
-        <svg class="r-spark" id="petrolSpark" viewBox="0 0 200 34" preserveAspectRatio="none"></svg>
-      </div>
-      <div class="readout diesel">
-        <div class="r-top">
-          <div class="r-label">Diesel · HSD</div>
-          <div class="r-change flat" id="dieselChange">—</div>
-        </div>
-        <div class="r-value" id="dieselValue"><sup>Rs</sup>—</div>
-        <div class="r-unit">per litre</div>
-        <svg class="r-spark" id="dieselSpark" viewBox="0 0 200 34" preserveAspectRatio="none"></svg>
-      </div>
-    </div>
-
-    <div class="crude-card" id="crudeCard" style="display:none;">
-      <div class="crude-left">
-        <div class="crude-icon">🛢️</div>
-        <div>
-          <div class="crude-label">Brent Crude Oil</div>
-          <div class="crude-sub">International benchmark</div>
-        </div>
-      </div>
-      <div class="crude-right">
-        <div class="crude-price" id="crudePrice">—</div>
-        <div class="r-change flat" id="crudeChange" style="margin-top:4px;">—</div>
-      </div>
-    </div>
-
-    <div class="footer">
-      <span id="updatedText">—</span>
-      <div style="display:flex; gap:8px;">
-        <button class="refresh-btn" id="pastBtn">Past prices</button>
-        <button class="refresh-btn" id="refreshBtn">Refresh now</button>
-      </div>
-    </div>
-
-    <div class="config-note" id="configNote" style="display:none;">
-      Set your Apps Script Web App URL in this file — open <code>fuel-price-display.html</code>,
-      find the line <code>const API_URL = "PASTE_YOUR_APPS_SCRIPT_URL_HERE";</code> near the
-      bottom, and paste the deployment URL there.
-    </div>
-  </div>
-</div>
-
-<div class="modal-backdrop" id="modalBackdrop">
-  <div class="modal">
-    <div class="modal-head">
-      <div class="modal-title">Past Prices</div>
-      <button class="modal-close" id="modalClose">✕</button>
-    </div>
-
-    <div class="avg-grid">
-      <div class="avg-card">
-        <div class="avg-label">7-Day Avg · Petrol</div>
-        <div class="avg-value petrol" id="weekAvgPetrol">—</div>
-      </div>
-      <div class="avg-card">
-        <div class="avg-label">7-Day Avg · Diesel</div>
-        <div class="avg-value diesel" id="weekAvgDiesel">—</div>
-      </div>
-      <div class="avg-card">
-        <div class="avg-label">30-Day Avg · Petrol</div>
-        <div class="avg-value petrol" id="monthAvgPetrol">—</div>
-      </div>
-      <div class="avg-card">
-        <div class="avg-label">30-Day Avg · Diesel</div>
-        <div class="avg-value diesel" id="monthAvgDiesel">—</div>
-      </div>
-    </div>
-
-    <div class="history-table-wrap">
-      <table class="history-table">
-        <thead>
-          <tr><th>Date</th><th>Petrol</th><th>Diesel</th></tr>
-        </thead>
-        <tbody id="historyBody">
-          <tr><td colspan="3" style="text-align:center; color:var(--text-lo);">Loading…</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<script>
-  // ---- PASTE YOUR APPS SCRIPT WEB APP URL BELOW ----
-  const API_URL = "https://script.google.com/macros/s/AKfycbzSziR9McgODDqmfSy6-FUIcvBDhhuj03SoiFcF2EEvgqQlcQ04E51ToxsZTWjgGXWnOQ/exec";
-  // ---------------------------------------------------
-
-  const REFRESH_INTERVAL_MS = 15 * 60 * 1000; // auto-refresh every 15 minutes
-
-  const petrolEl = document.getElementById('petrolValue');
-  const dieselEl = document.getElementById('dieselValue');
-  const petrolChangeEl = document.getElementById('petrolChange');
-  const dieselChangeEl = document.getElementById('dieselChange');
-  const effectiveEl = document.getElementById('effectiveLine');
-  const updatedEl = document.getElementById('updatedText');
-  const liveDot = document.getElementById('liveDot');
-  const liveText = document.getElementById('liveText');
-  const configNote = document.getElementById('configNote');
-  const modalBackdrop = document.getElementById('modalBackdrop');
-  const crudeCard = document.getElementById('crudeCard');
-  const crudePriceEl = document.getElementById('crudePrice');
-  const crudeChangeEl = document.getElementById('crudeChange');
-
-  let lastData = null;
-
-  // ---- Theme toggle (defaults to system preference; in-memory only,
-  // no localStorage — this resets to system preference on reload) ----
-  const themeToggleBtn = document.getElementById('themeToggle');
-  function applyTheme(theme){
-    document.documentElement.setAttribute('data-theme', theme);
-    themeToggleBtn.textContent = theme === 'light' ? '☀️' : '🌙';
+  const cleaned = String(input).replace(/\s+/g, ' ').trim();
+  const parsed = new Date(cleaned);
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, 'GMT+5', 'MMMM d, yyyy');
   }
-  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-  applyTheme(prefersLight ? 'light' : 'dark');
-  themeToggleBtn.addEventListener('click', function(){
-    const current = document.documentElement.getAttribute('data-theme');
-    applyTheme(current === 'light' ? 'dark' : 'light');
+  return cleaned; // fallback — couldn't parse, just use the cleaned text
+}
+
+/**
+ * PSO official site — "Premier Euro 5" is standard petrol, "Hi-Cetane
+ * Diesel Euro 5" is standard diesel. This is PSO's own selling price,
+ * already the effective retail rate.
+ */
+function fetchFromPSO_() {
+  const response = UrlFetchApp.fetch(PRIMARY_SOURCE_URL, {
+    muteHttpExceptions: true,
+    followRedirects: true
   });
 
-  function setStale(message){
-    liveDot.classList.add('stale');
-    liveText.textContent = 'OFFLINE';
-    effectiveEl.textContent = message;
+  if (response.getResponseCode() !== 200) {
+    throw new Error('Bad response code: ' + response.getResponseCode());
   }
 
-  function setLive(){
-    liveDot.classList.remove('stale');
-    liveText.textContent = 'LIVE';
+  const html = response.getContentText();
+
+  const petrolMatch = html.match(/PREMIER EURO 5[\s\S]{0,300}?Rs\.?\s*([\d.]+)\s*\/\s*Ltr/i);
+  const dieselMatch = html.match(/HI-?CETANE DIESEL EURO 5[\s\S]{0,300}?Rs\.?\s*([\d.]+)\s*\/\s*Ltr/i);
+
+  if (!petrolMatch || !dieselMatch) {
+    return null;
   }
 
-  function renderChange(el, change, unit){
-    unit = unit || 'Rs ';
-    if (change === null || change === undefined || isNaN(change)){
-      el.textContent = '—';
-      el.className = 'r-change flat';
-      return;
+  // Pull "Effective From: <date>" straight from PSO's page, tied to the
+  // same table block that contains PREMIER EURO 5 (so it doesn't
+  // accidentally grab a date from an unrelated section further down).
+  // NOTE: PSO's site occasionally serves a cached/stale version of this
+  // label even when the price numbers are current — if you ever see the
+  // date lag behind the actual price change, that's why.
+  const dateMatch = html.match(/Effective From:?\s*([A-Za-z]+\.?\s*\d{1,2},?\s*\d{4})[\s\S]{0,600}?PREMIER EURO 5/i);
+
+  return {
+    petrol: parseFloat(petrolMatch[1]),
+    diesel: parseFloat(dieselMatch[1]),
+    effectiveDate: normalizeDateText_(dateMatch ? dateMatch[1] : Utilities.formatDate(new Date(), 'GMT+5', 'MMMM d, yyyy')),
+    sourceUrl: PRIMARY_SOURCE_URL
+  };
+}
+
+/**
+ * Fallback only — used if PSO's page can't be reached or its structure
+ * changes and the regex above stops matching.
+ */
+function fetchFromFallbackSource_() {
+  const response = UrlFetchApp.fetch(FALLBACK_SOURCE_URL, {
+    muteHttpExceptions: true,
+    followRedirects: true
+  });
+
+  if (response.getResponseCode() !== 200) {
+    throw new Error('Bad response code: ' + response.getResponseCode());
+  }
+
+  const html = response.getContentText();
+
+  let match = html.match(
+    /petrol price today is Rs\.\s*([\d.]+)\s*\/litre\s*&(?:amp;)?\s*diesel Rs\.\s*([\d.]+)\s*\/litre as of ([A-Za-z]+ \d{1,2},?\s*\d{4})/i
+  );
+  if (match) {
+    return {
+      petrol: parseFloat(match[1]),
+      diesel: parseFloat(match[2]),
+      effectiveDate: normalizeDateText_(match[3]),
+      sourceUrl: FALLBACK_SOURCE_URL
+    };
+  }
+
+  match = html.match(/Petrol MS 92[^\d]*([\d.]+)[\s\S]{0,120}?Diesel HSD[^\d]*([\d.]+)/i);
+  if (match) {
+    return {
+      petrol: parseFloat(match[1]),
+      diesel: parseFloat(match[2]),
+      effectiveDate: normalizeDateText_(Utilities.formatDate(new Date(), 'GMT+5', 'MMMM d, yyyy')),
+      sourceUrl: FALLBACK_SOURCE_URL
+    };
+  }
+
+  return null;
+}
+
+// ---------------- SHEET HELPERS ----------------
+
+function getOrCreateSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow(['Fetched At', 'Effective Date', 'Petrol Source (PKR/L)', 'Diesel Source (PKR/L)', 'Petrol Pump Price (PKR/L)', 'Diesel Pump Price (PKR/L)', 'Status', 'Crude Oil (USD/bbl)', 'Crude Oil Change']);
+    sheet.setFrozenRows(1);
+    // Force column B (Effective Date) to plain text so Sheets doesn't
+    // auto-convert date-like strings into real Date objects.
+    sheet.getRange('B:B').setNumberFormat('@');
+  } else {
+    // Migration: sheets created before crude oil tracking was added
+    // won't have headers H/I yet — add them if missing, without
+    // touching any existing data.
+    const h8 = sheet.getRange(1, 8).getValue();
+    if (!h8) {
+      sheet.getRange(1, 8).setValue('Crude Oil (USD/bbl)');
+      sheet.getRange(1, 9).setValue('Crude Oil Change');
     }
-    const rounded = Number(change).toFixed(2);
-    if (change > 0){
-      el.textContent = '▲ ' + unit + rounded;
-      el.className = 'r-change up';
-    } else if (change < 0){
-      el.textContent = '▼ ' + unit + Math.abs(rounded);
-      el.className = 'r-change down';
-    } else {
-      el.textContent = '● No change';
-      el.className = 'r-change flat';
+  }
+  return sheet;
+}
+
+function getLatestRow_() {
+  const sheet = getOrCreateSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+
+  // Walk backwards from the last row to find the most recent row where
+  // the fetch actually succeeded (skips over any FETCH_FAILED rows).
+  const data = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+  for (let i = data.length - 1; i >= 0; i--) {
+    const row = data[i];
+    if (row[2] !== '' && row[3] !== '') {
+      return {
+        fetchedAt: row[0],
+        effectiveDate: row[1],
+        petrolSource: row[2],
+        dieselSource: row[3],
+        petrolPump: row[4],
+        dieselPump: row[5],
+        status: row[6],
+        crudePrice: row[7],
+        crudeChange: row[8]
+      };
     }
   }
+  return null;
+}
 
-  function renderSparkline(svgEl, values, color){
-    svgEl.innerHTML = '';
-    if (!values || values.length < 2) return;
+/**
+ * Returns up to the last N successful rows (oldest first), for showing a
+ * short trend/history and computing day-over-day change.
+ */
+function getRecentHistory_(maxCount) {
+  const sheet = getOrCreateSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
 
-    const w = 200, h = 34, pad = 3;
-    const min = Math.min.apply(null, values);
-    const max = Math.max.apply(null, values);
-    const range = (max - min) || 1;
+  const data = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+  const successRows = [];
+  for (let i = 0; i < data.length; i++) {
+    const row = data[i];
+    if (row[2] !== '' && row[3] !== '') {
+      successRows.push({
+        fetchedAt: row[0],
+        effectiveDate: row[1],
+        petrolPump: row[4],
+        dieselPump: row[5],
+        crudePrice: row[7],
+        crudeChange: row[8]
+      });
+    }
+  }
+  return successRows.slice(-maxCount);
+}
 
-    const points = values.map(function(v, i){
-      const x = pad + (i / (values.length - 1)) * (w - pad * 2);
-      const y = h - pad - ((v - min) / range) * (h - pad * 2);
-      return x.toFixed(1) + ',' + y.toFixed(1);
+// ---------------- WEB APP / API ENDPOINT ----------------
+
+function doGet(e) {
+  const latest = getLatestRow_();
+
+  let payload;
+  if (!latest) {
+    payload = {
+      success: false,
+      message: 'No price data yet. Run fetchAndStorePrice() once, or wait for the daily trigger.'
+    };
+  } else {
+    // Older rows (or auto-converted cells) may store this as a real Date
+    // object instead of text — normalize to a readable string either way.
+    let effDate = latest.effectiveDate;
+    if (effDate instanceof Date) {
+      effDate = Utilities.formatDate(effDate, 'GMT+5', 'MMMM d, yyyy');
+    }
+
+    // Last 30 successful entries (oldest → newest) for a trend view and
+    // for the "Past Prices" panel (weekly/monthly averages + table).
+    const fullHistory = getRecentHistory_(30).map(function(row) {
+      let d = row.effectiveDate;
+      if (d instanceof Date) {
+        d = Utilities.formatDate(d, 'GMT+5', 'MMM d');
+      }
+      return {
+        date: d,
+        petrol: row.petrolPump,
+        diesel: row.dieselPump,
+        crude: row.crudePrice === '' ? null : row.crudePrice
+      };
     });
 
-    const ns = 'http://www.w3.org/2000/svg';
+    // Sparkline only needs the last 7 points.
+    const history = fullHistory.slice(-7);
 
-    const path = document.createElementNS(ns, 'polyline');
-    path.setAttribute('points', points.join(' '));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', color);
-    path.setAttribute('stroke-width', '2');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    path.setAttribute('opacity', '0.85');
-    svgEl.appendChild(path);
-
-    const lastCoords = points[points.length - 1].split(',');
-    const dot = document.createElementNS(ns, 'circle');
-    dot.setAttribute('cx', lastCoords[0]);
-    dot.setAttribute('cy', lastCoords[1]);
-    dot.setAttribute('r', '2.6');
-    dot.setAttribute('fill', color);
-    svgEl.appendChild(dot);
-  }
-
-  async function loadPrice(){
-    if (!API_URL || API_URL.indexOf('PASTE_YOUR') === 0){
-      configNote.style.display = 'block';
-      setStale('API URL not configured yet');
-      return;
+    // Day-over-day change vs the entry right before the latest one.
+    let petrolChange = null;
+    let dieselChange = null;
+    if (fullHistory.length >= 2) {
+      const prev = fullHistory[fullHistory.length - 2];
+      petrolChange = round2_(latest.petrolPump - prev.petrol);
+      dieselChange = round2_(latest.dieselPump - prev.diesel);
     }
 
-    try {
-      const res = await fetch(API_URL, { cache: 'no-store' });
-      const data = await res.json();
+    // Weekly average = last up-to-7 entries. Monthly average = last
+    // up-to-30 entries (however much history actually exists so far).
+    const weekSlice = fullHistory.slice(-7);
+    const monthSlice = fullHistory; // already capped at 30
 
-      if (!data.success){
-        setStale(data.message || 'No data available yet');
-        return;
-      }
+    payload = {
+      success: true,
+      petrol: latest.petrolPump,
+      diesel: latest.dieselPump,
+      petrol_source_rate: latest.petrolSource,
+      diesel_source_rate: latest.dieselSource,
+      pump_margin: PUMP_MARGIN_PKR,
+      petrol_change: petrolChange,
+      diesel_change: dieselChange,
+      history: history,
+      full_history: fullHistory,
+      weekly_avg_petrol: average_(weekSlice.map(function(r){ return r.petrol; })),
+      weekly_avg_diesel: average_(weekSlice.map(function(r){ return r.diesel; })),
+      monthly_avg_petrol: average_(monthSlice.map(function(r){ return r.petrol; })),
+      monthly_avg_diesel: average_(monthSlice.map(function(r){ return r.diesel; })),
+      crude_oil_price: latest.crudePrice === '' ? null : latest.crudePrice,
+      crude_oil_change: latest.crudeChange === '' ? null : latest.crudeChange,
+      unit: 'PKR/litre',
+      effective_date: effDate,
+      fetched_at: Utilities.formatDate(new Date(latest.fetchedAt), 'GMT+5', "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      source: PRIMARY_SOURCE_URL
+    };
+  }
 
-      petrolEl.innerHTML = '<sup>Rs</sup>' + Number(data.petrol).toFixed(2);
-      dieselEl.innerHTML = '<sup>Rs</sup>' + Number(data.diesel).toFixed(2);
-      effectiveEl.innerHTML = 'Effective from <b>' + data.effective_date + '</b>';
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 
-      renderChange(petrolChangeEl, data.petrol_change);
-      renderChange(dieselChangeEl, data.diesel_change);
+// ---------------- TRIGGER SETUP ----------------
 
-      if (data.crude_oil_price != null){
-        crudeCard.style.display = 'flex';
-        crudePriceEl.textContent = '$' + Number(data.crude_oil_price).toFixed(2);
-        renderChange(crudeChangeEl, data.crude_oil_change, '$');
-      } else {
-        crudeCard.style.display = 'none';
-      }
-
-      if (data.history && data.history.length){
-        renderSparkline(
-          document.getElementById('petrolSpark'),
-          data.history.map(function(h){ return h.petrol; }),
-          getComputedStyle(document.documentElement).getPropertyValue('--petrol').trim()
-        );
-        renderSparkline(
-          document.getElementById('dieselSpark'),
-          data.history.map(function(h){ return h.diesel; }),
-          getComputedStyle(document.documentElement).getPropertyValue('--diesel').trim()
-        );
-      }
-
-      const fetchedAt = new Date(data.fetched_at);
-      updatedEl.textContent = 'Updated ' + fetchedAt.toLocaleString('en-PK', {
-        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-      });
-
-      lastData = data;
-      setLive();
-    } catch (err) {
-      setStale('Could not reach the price API — check your connection');
+/**
+ * Run this ONCE manually from the Apps Script editor.
+ * Sets up an HOURLY trigger — since fetchAndStorePrice() now skips
+ * writing if today's price is already recorded, running it every hour
+ * is safe and just means we catch PSO's update whenever it actually
+ * happens (their site doesn't publish an exact update time, so a single
+ * fixed-time trigger risks running too early). Safe to re-run — it
+ * clears old triggers for this function first so you don't end up with
+ * duplicates.
+ */
+function setupDailyTrigger() {
+  // Remove any existing triggers for this function first.
+  const triggers = ScriptApp.getProjectTriggers();
+  for (const t of triggers) {
+    if (t.getHandlerFunction() === 'fetchAndStorePrice') {
+      ScriptApp.deleteTrigger(t);
     }
   }
 
-  function openPastPrices(){
-    if (!lastData){
-      return;
-    }
-    document.getElementById('weekAvgPetrol').textContent = lastData.weekly_avg_petrol != null
-      ? 'Rs ' + Number(lastData.weekly_avg_petrol).toFixed(2) : '—';
-    document.getElementById('weekAvgDiesel').textContent = lastData.weekly_avg_diesel != null
-      ? 'Rs ' + Number(lastData.weekly_avg_diesel).toFixed(2) : '—';
-    document.getElementById('monthAvgPetrol').textContent = lastData.monthly_avg_petrol != null
-      ? 'Rs ' + Number(lastData.monthly_avg_petrol).toFixed(2) : '—';
-    document.getElementById('monthAvgDiesel').textContent = lastData.monthly_avg_diesel != null
-      ? 'Rs ' + Number(lastData.monthly_avg_diesel).toFixed(2) : '—';
-
-    const body = document.getElementById('historyBody');
-    body.innerHTML = '';
-    const raw = lastData.full_history || []; // oldest → newest
-
-    function deltaBadge(diff){
-      if (diff === null || diff === undefined || isNaN(diff)){
-        return '';
-      }
-      const rounded = Number(diff).toFixed(2);
-      if (diff > 0){
-        return '<span class="row-delta up">▲' + rounded + '</span>';
-      } else if (diff < 0){
-        return '<span class="row-delta down">▼' + Math.abs(rounded) + '</span>';
-      }
-      return '<span class="row-delta flat">●0.00</span>';
-    }
-
-    const withDeltas = raw.map(function(row, idx){
-      if (idx === 0){
-        return { date: row.date, petrol: row.petrol, diesel: row.diesel, petrolDiff: null, dieselDiff: null };
-      }
-      const prev = raw[idx - 1];
-      return {
-        date: row.date,
-        petrol: row.petrol,
-        diesel: row.diesel,
-        petrolDiff: Number((row.petrol - prev.petrol).toFixed(2)),
-        dieselDiff: Number((row.diesel - prev.diesel).toFixed(2))
-      };
-    }).reverse(); // newest first for display
-
-    if (!withDeltas.length){
-      body.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--text-lo);">No history yet</td></tr>';
-    } else {
-      withDeltas.forEach(function(row){
-        const tr = document.createElement('tr');
-        tr.innerHTML = '<td>' + row.date + '</td>' +
-          '<td>Rs ' + Number(row.petrol).toFixed(2) + deltaBadge(row.petrolDiff) + '</td>' +
-          '<td>Rs ' + Number(row.diesel).toFixed(2) + deltaBadge(row.dieselDiff) + '</td>';
-        body.appendChild(tr);
-      });
-    }
-
-    modalBackdrop.classList.add('open');
-  }
-
-  document.getElementById('pastBtn').addEventListener('click', openPastPrices);
-  document.getElementById('modalClose').addEventListener('click', function(){
-    modalBackdrop.classList.remove('open');
-  });
-  modalBackdrop.addEventListener('click', function(e){
-    if (e.target === modalBackdrop){
-      modalBackdrop.classList.remove('open');
-    }
-  });
-
-  document.getElementById('refreshBtn').addEventListener('click', loadPrice);
-  loadPrice();
-  setInterval(loadPrice, REFRESH_INTERVAL_MS);
-</script>
-</body>
-</html>
+  ScriptApp.newTrigger('fetchAndStorePrice')
+    .timeBased()
+    .everyHours(1)
+    .create();
+}
